@@ -239,9 +239,9 @@ class CameraPreviewController(private val context: Context) : TextureView.Surfac
 
     private fun configurePreviewTransform(sensorOrientation: Int, previewSize: Size) {
         val textureView = view ?: return
-        val width = textureView.width
-        val height = textureView.height
-        if (width == 0 || height == 0) return
+        val viewWidth = textureView.width.toFloat()
+        val viewHeight = textureView.height.toFloat()
+        if (viewWidth <= 0f || viewHeight <= 0f) return
 
         val displayDegrees = when (textureView.display?.rotation ?: Surface.ROTATION_0) {
             Surface.ROTATION_90 -> 90
@@ -249,41 +249,63 @@ class CameraPreviewController(private val context: Context) : TextureView.Surfac
             Surface.ROTATION_270 -> 270
             else -> 0
         }
-
-        // Apply the sensor/display correction to the TextureView's buffer
-        // matrix. Do not rotate the TextureView itself: doing so rotates its
-        // layout bounds and can leave the visible preview sideways.
         val rotation = if (frontFacing) {
             (sensorOrientation + displayDegrees) % 360
         } else {
             (sensorOrientation - displayDegrees + 360) % 360
         }
-        // Invert the sensor correction for this device's reported sensor
-        // orientation; the previous sign left the rear preview 90° counter-clockwise.
-        val previewRotation = (360 - rotation) % 360
-        val swapsDimensions = previewRotation == 90 || previewRotation == 270
-        val bufferRect = if (swapsDimensions) {
-            RectF(0f, 0f, previewSize.height.toFloat(), previewSize.width.toFloat())
-        } else {
-            RectF(0f, 0f, previewSize.width.toFloat(), previewSize.height.toFloat())
+        val angle = ((rotation % 360) + 360) % 360
+        val bufferWidth = previewSize.width.toFloat()
+        val bufferHeight = previewSize.height.toFloat()
+        val swapsDimensions = angle == 90 || angle == 270
+        val rotatedWidth = if (swapsDimensions) bufferHeight else bufferWidth
+        val rotatedHeight = if (swapsDimensions) bufferWidth else bufferHeight
+
+        // Center-crop the rotated camera buffer into the entire TextureView.
+        // Build the affine transform directly so Matrix operation order cannot
+        // leave a landscape letterboxed strip inside the portrait viewfinder.
+        val scale = max(viewWidth / rotatedWidth, viewHeight / rotatedHeight)
+        val cx = viewWidth / 2f
+        val cy = viewHeight / 2f
+        val a: Float
+        val b: Float
+        val c: Float
+        val d: Float
+        val e: Float
+        val f: Float
+        when (angle) {
+            90 -> {
+                a = 0f; b = -scale; c = cx + scale * bufferHeight / 2f
+                d = scale; e = 0f; f = cy - scale * bufferWidth / 2f
+            }
+            180 -> {
+                a = -scale; b = 0f; c = cx + scale * bufferWidth / 2f
+                d = 0f; e = -scale; f = cy + scale * bufferHeight / 2f
+            }
+            270 -> {
+                a = 0f; b = scale; c = cx - scale * bufferHeight / 2f
+                d = -scale; e = 0f; f = cy + scale * bufferWidth / 2f
+            }
+            else -> {
+                a = scale; b = 0f; c = cx - scale * bufferWidth / 2f
+                d = 0f; e = scale; f = cy - scale * bufferHeight / 2f
+            }
         }
-        val viewRect = RectF(0f, 0f, width.toFloat(), height.toFloat())
+
         val matrix = Matrix()
-        matrix.setRectToRect(bufferRect, viewRect, Matrix.ScaleToFit.FILL)
-
-        val centerX = width / 2f
-        val centerY = height / 2f
-        val scale = max(
-            height.toFloat() / bufferRect.height(),
-            width.toFloat() / bufferRect.width()
-        )
-        matrix.postScale(scale, scale, centerX, centerY)
-        matrix.postRotate(previewRotation.toFloat(), centerX, centerY)
-
-        // Mirror the front-facing preview horizontally for a natural selfie
-        // view. Captured JPEG orientation is handled separately.
         if (frontFacing) {
-            matrix.postScale(-1f, 1f, centerX, centerY)
+            // Mirror the final preview horizontally for selfies.
+            matrix.setValues(floatArrayOf(
+                -a, -b, viewWidth - c,
+                d, e, f,
+                0f, 0f, 1f
+            ))
+        } else {
+            matrix.setValues(floatArrayOf(
+                a, b, c,
+                d, e, f,
+                0f, 0f, 1f
+            ))
         }
         textureView.setTransform(matrix)
     }
