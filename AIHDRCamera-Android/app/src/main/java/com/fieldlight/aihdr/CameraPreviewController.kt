@@ -307,14 +307,10 @@ class CameraPreviewController(private val context: Context) : TextureView.Surfac
                 0f, 0f, 1f
             ))
         }
-        // TextureView's transform is applied in view-to-buffer space.
-        // Invert the buffer-to-view center-crop matrix before assigning it.
-        val textureToBuffer = Matrix()
-        if (matrix.invert(textureToBuffer)) {
-            textureView.setTransform(textureToBuffer)
-        } else {
-            textureView.setTransform(Matrix())
-        }
+        // Apply the buffer-to-view transform directly. Inverting this matrix
+        // shrinks the preview into a letterboxed region and reverses the
+        // intended rotation on this device.
+        textureView.setTransform(matrix)
     }
 
     @Synchronized fun stopPreview() {
