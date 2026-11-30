@@ -27,6 +27,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -49,6 +52,7 @@ private val CamBlack = Color(0xFF050505)
 @Composable
 fun CameraScreen() {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val activity = context as? android.app.Activity
     val scope = rememberCoroutineScope()
     var hasPermission by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
@@ -96,6 +100,23 @@ fun CameraScreen() {
     LaunchedEffect(hasPermission, textureView, frontCamera) {
         if (hasPermission) textureView?.let { preview.attach(it, frontCamera) }
     }
+
+    // The external gallery viewer pauses this Activity. Release Camera2 while
+    // backgrounded, then explicitly recreate the preview when the camera screen resumes.
+    DisposableEffect(lifecycleOwner, preview) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> preview.stopPreview()
+                Lifecycle.Event.ON_RESUME -> {
+                    if (hasPermission) textureView?.let { preview.attach(it, frontCamera) }
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     DisposableEffect(Unit) {
         onDispose { hdrQueue.close(); preview.release(); camera.close() }
     }
