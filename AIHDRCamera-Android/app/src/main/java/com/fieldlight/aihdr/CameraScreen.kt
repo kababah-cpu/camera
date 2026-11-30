@@ -104,7 +104,7 @@ fun CameraScreen() {
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> preview.stopPreview()
                 Lifecycle.Event.ON_RESUME -> {
-                    if (hasPermission) textureView?.let { preview.attach(it, frontCamera) }
+                    if (hasPermission) textureView?.let { preview.attach(it, false) }
                 }
                 else -> Unit
             }
