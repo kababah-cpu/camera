@@ -61,11 +61,7 @@ fun CameraScreen() {
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("READY") }
     var lastPhoto by remember { mutableStateOf<Uri?>(null) }
-    var frontCamera by remember { mutableStateOf(false) }
     var textureView by remember { mutableStateOf<TextureView?>(null) }
-    var selectedMode by remember { mutableStateOf("AI CAM") }
-    var zoom by remember { mutableIntStateOf(1) }
-    var showQuickSettings by remember { mutableStateOf(false) }
     val preview = remember { CameraPreviewController(context) }
     val camera = remember { Camera2HdrCapture(context) }
 
@@ -95,10 +91,10 @@ fun CameraScreen() {
 
     val permissionRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         hasPermission = it
-        if (it) textureView?.let { view -> preview.attach(view, frontCamera) }
+        if (it) textureView?.let { view -> preview.attach(view, false) }
     }
     LaunchedEffect(hasPermission, textureView, frontCamera) {
-        if (hasPermission) textureView?.let { preview.attach(it, frontCamera) }
+        if (hasPermission) textureView?.let { preview.attach(it, false) }
     }
 
     // The external gallery viewer pauses this Activity. Release Camera2 while
@@ -122,133 +118,122 @@ fun CameraScreen() {
     }
 
     Box(Modifier.fillMaxSize().background(CamBlack)) {
-        AndroidView(factory = { TextureView(it).also { view -> textureView = view } }, modifier = Modifier.fillMaxSize())
-
-        // Composition grid, matching the reference camera viewfinder.
-        Canvas(Modifier.fillMaxSize()) {
-            val sx = size.width / 3f
-            val sy = size.height / 3f
-            val line = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx())
-            for (i in 1..2) {
-                drawLine(Color.White.copy(alpha = 0.42f), androidx.compose.ui.geometry.Offset(sx * i, 0f), androidx.compose.ui.geometry.Offset(sx * i, size.height), 1.dp.toPx())
-                drawLine(Color.White.copy(alpha = 0.42f), androidx.compose.ui.geometry.Offset(0f, sy * i), androidx.compose.ui.geometry.Offset(size.width, sy * i), 1.dp.toPx())
-            }
-        }
-
         Column(Modifier.fillMaxSize()) {
-            // Top camera controls.
+            // Clean, empty top margin replaces the crowded settings toolbar.
+            Spacer(Modifier.fillMaxWidth().height(64.dp).background(CamBlack))
+
+            // The camera texture is constrained to the portrait viewfinder only.
+            Box(Modifier.fillMaxWidth().weight(1f).background(Color.Black)) {
+                AndroidView(
+                    factory = { TextureView(it).also { view -> textureView = view } },
+                    modifier = Modifier.fillMaxSize()
+                )
+                Canvas(Modifier.fillMaxSize()) {
+                    val sx = size.width / 3f
+                    val sy = size.height / 3f
+                    for (i in 1..2) {
+                        drawLine(Color.White.copy(alpha = 0.42f), androidx.compose.ui.geometry.Offset(sx * i, 0f), androidx.compose.ui.geometry.Offset(sx * i, size.height), 1.dp.toPx())
+                        drawLine(Color.White.copy(alpha = 0.42f), androidx.compose.ui.geometry.Offset(0f, sy * i), androidx.compose.ui.geometry.Offset(size.width, sy * i), 1.dp.toPx())
+                    }
+                }
+                if (busy) {
+                    CircularProgressIndicator(
+                        Modifier.align(Alignment.TopCenter).padding(top = 16.dp).size(24.dp),
+                        color = CamGreen,
+                        strokeWidth = 2.dp
+                    )
+                }
+            }
+
+            // Minimal capture controls: gallery and one shutter, fixed rear camera.
             Row(
-                Modifier.fillMaxWidth().height(76.dp).background(CamBlack).padding(horizontal = 22.dp),
-                horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
+                Modifier.fillMaxWidth().height(116.dp).background(CamBlack).padding(horizontal = 38.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                TopCamControl("◎", "Focus") { status = "Tap the preview to focus" }
-                TopCamControl(if (showQuickSettings) "ϟ" else "ϟ⊘", "Flash") { status = "Flash: auto" }
-                Box(Modifier.size(68.dp, 44.dp).clip(RoundedCornerShape(28.dp)).background(Color(0xFF202020)).clickable { showQuickSettings = !showQuickSettings }, contentAlignment = Alignment.Center) {
-                    Text(if (showQuickSettings) "⌄" else "⌃", color = CamWhite, fontSize = 27.sp)
-                }
-                TopCamControl("50M", "Resolution") { status = "50 MP sensor mode (camera output may be lower)" }
-                TopCamControl("♧", "Filters") { status = "Natural colour profile" }
-                TopCamControl("▣", "Aspect ratio") { status = "4:3 capture" }
-            }
-
-            if (showQuickSettings) {
-                Row(Modifier.fillMaxWidth().background(Color(0xDD111111)).padding(12.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    Text("HDR", color = CamWhite)
-                    Switch(checked = hdrEnabled, onCheckedChange = { hdrEnabled = it })
-                    Text("Exposure", color = CamWhite)
-                    Text(String.format(Locale.US, "%+.1f", exposureBoost), color = CamGreen)
-                    Slider(value = exposureBoost, onValueChange = { exposureBoost = it; preview.setExposureBias(it) }, valueRange = -1f..2f, modifier = Modifier.weight(1f))
-                }
-            }
-
-            Spacer(Modifier.weight(1f))
-
-            // Zoom selector.
-            Row(Modifier.fillMaxWidth().padding(bottom = 26.dp), horizontalArrangement = Arrangement.Center) {
-                Row(Modifier.clip(CircleShape).background(Color(0xAA292929)).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    listOf(1, 2).forEach { factor ->
-                        Box(Modifier.size(54.dp, 42.dp).clip(CircleShape).background(if (zoom == factor) Color(0xFF171717) else Color.Transparent).clickable { zoom = factor }, contentAlignment = Alignment.Center) {
-                            Text(if (factor == 1) "1x" else "2", color = if (zoom == factor) CamGreen else CamWhite, fontSize = 17.sp, fontWeight = FontWeight.Medium)
-                        }
-                    }
-                }
-            }
-
-            // Mode selector.
-            Row(Modifier.fillMaxWidth().height(58.dp).background(Color(0xCC080808)).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
-                listOf("LAPSE", "VIDEO", "AI CAM", "PORTRAIT", "SLOW").forEach { mode ->
-                    Text(mode, color = if (selectedMode == mode) CamGreen else CamWhite.copy(alpha = if (mode == "LAPSE" || mode == "SLOW") .35f else .78f), fontSize = 14.sp, fontWeight = if (selectedMode == mode) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.clickable { selectedMode = mode })
-                }
-                Text("☰", color = CamGreen, fontSize = 23.sp, modifier = Modifier.clickable { showQuickSettings = !showQuickSettings })
-            }
-
-            // Shutter strip.
-            Row(Modifier.fillMaxWidth().height(112.dp).background(CamBlack).padding(horizontal = 28.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(62.dp).clip(RoundedCornerShape(7.dp)).background(Color(0xFF262626)).clickable {
-                    lastPhoto?.let { uri ->
-                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW).apply { setDataAndType(uri, "image/jpeg"); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }) }
-                    }
-                }, contentAlignment = Alignment.Center) {
-                    Text(if (lastPhoto != null) "▣" else "▧", color = CamWhite, fontSize = 27.sp)
-                }
-
-                Box(Modifier.size(84.dp).clip(CircleShape).border(5.dp, Color.White, CircleShape).clickable(enabled = hasPermission && !busy) {
-                    if (hdrEnabled && !hdrSlots.tryAcquire()) {
-                        status = "HDR QUEUE FULL — WAIT FOR A PHOTO TO FINISH"
-                        return@clickable
-                    }
-                    var reservedHdrSlot = hdrEnabled
-                    busy = true
-                    status = if (hdrEnabled) "CAPTURING HDR…" else "CAPTURING…"
-                    preview.stopPreview()
-                    scope.launch {
-                        try {
-                            @Suppress("DEPRECATION")
-                            val rotation = activity?.windowManager?.defaultDisplay?.rotation ?: Surface.ROTATION_0
-                            val orientation = camera.jpegOrientation(frontCamera, rotation)
-                            if (hdrEnabled) {
-                                val captured = withContext(Dispatchers.IO) {
-                                    camera.captureHdrFrames(exposureBoost.toDouble(), frontCamera, orientation)
-                                }
-                                hdrQueue.send(captured to orientation)
-                                status = "HDR PROCESSING IN BACKGROUND"
-                                reservedHdrSlot = false
-                            } else {
-                                val uri = withContext(Dispatchers.IO) {
-                                    val comp = preview.currentExposureCompensation()
-                                    val jpeg = camera.captureStandard(frontCamera, orientation, comp)
-                                    savePhoto(context, jpeg, orientation).getOrThrow()
-                                }
-                                lastPhoto = uri
-                                status = "PHOTO SAVED"
+                Box(
+                    Modifier.size(58.dp).clip(RoundedCornerShape(9.dp)).background(Color(0xFF242424)).clickable {
+                        lastPhoto?.let { uri ->
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW).apply {
+                                    setDataAndType(uri, "image/jpeg")
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                })
                             }
-                        } catch (error: Exception) {
-                            status = error.message ?: "CAPTURE FAILED"
-                        } finally {
-                            if (reservedHdrSlot) hdrSlots.release()
-                            textureView?.surfaceTexture?.let { preview.startPreview(it) }
-                            busy = false
                         }
-                    }
-                }, contentAlignment = Alignment.Center) {
-                    if (busy) CircularProgressIndicator(Modifier.size(38.dp), color = CamGreen, strokeWidth = 3.dp)
-                    else Box(Modifier.size(68.dp).clip(CircleShape).background(Color.White))
+                    },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(if (lastPhoto != null) "▣" else "▧", color = CamWhite, fontSize = 25.sp)
                 }
 
-                Box(Modifier.size(62.dp).clip(CircleShape).background(Color(0xFF242424)).clickable {
-                    frontCamera = !frontCamera
-                    preview.setFacing(frontCamera)
-                }, contentAlignment = Alignment.Center) {
-                    Text("↻", color = CamWhite, fontSize = 31.sp)
+                Box(
+                    Modifier.size(82.dp).clip(CircleShape).border(5.dp, Color.White, CircleShape).clickable(enabled = hasPermission && !busy) {
+                        if (hdrEnabled && !hdrSlots.tryAcquire()) {
+                            status = "HDR QUEUE FULL — WAIT FOR A PHOTO TO FINISH"
+                            return@clickable
+                        }
+                        var reservedHdrSlot = hdrEnabled
+                        busy = true
+                        status = if (hdrEnabled) "CAPTURING HDR…" else "CAPTURING…"
+                        preview.stopPreview()
+                        scope.launch {
+                            try {
+                                @Suppress("DEPRECATION")
+                                val rotation = activity?.windowManager?.defaultDisplay?.rotation ?: Surface.ROTATION_0
+                                val orientation = camera.jpegOrientation(false, rotation)
+                                if (hdrEnabled) {
+                                    val captured = withContext(Dispatchers.IO) {
+                                        camera.captureHdrFrames(exposureBoost.toDouble(), false, orientation)
+                                    }
+                                    hdrQueue.send(captured to orientation)
+                                    status = "HDR PROCESSING IN BACKGROUND"
+                                    reservedHdrSlot = false
+                                } else {
+                                    val uri = withContext(Dispatchers.IO) {
+                                        val comp = preview.currentExposureCompensation()
+                                        val jpeg = camera.captureStandard(false, orientation, comp)
+                                        savePhoto(context, jpeg, orientation).getOrThrow()
+                                    }
+                                    lastPhoto = uri
+                                    status = "PHOTO SAVED"
+                                }
+                            } catch (error: Exception) {
+                                status = error.message ?: "CAPTURE FAILED"
+                            } finally {
+                                if (reservedHdrSlot) hdrSlots.release()
+                                textureView?.surfaceTexture?.let { preview.startPreview(it) }
+                                busy = false
+                            }
+                        }
+                    },
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (busy) CircularProgressIndicator(Modifier.size(36.dp), color = CamGreen, strokeWidth = 3.dp)
+                    else Box(Modifier.size(66.dp).clip(CircleShape).background(Color.White))
                 }
+
+                Spacer(Modifier.size(58.dp))
             }
             if (status != "READY") {
-                Text(status, color = CamWhite.copy(alpha = .75f), fontSize = 10.sp, modifier = Modifier.fillMaxWidth().background(CamBlack).padding(bottom = 3.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                Text(
+                    status,
+                    color = CamWhite.copy(alpha = .75f),
+                    fontSize = 10.sp,
+                    modifier = Modifier.fillMaxWidth().background(CamBlack).padding(bottom = 5.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+            } else {
+                Spacer(Modifier.height(5.dp))
             }
         }
 
         if (!hasPermission) {
-            Column(Modifier.align(Alignment.Center).padding(28.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xEE111111)).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                Modifier.align(Alignment.Center).padding(28.dp).clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xEE111111)).padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                 Text("Camera permission is required", color = CamWhite)
                 Spacer(Modifier.height(12.dp))
                 Button(onClick = { permissionRequest.launch(Manifest.permission.CAMERA) }) { Text("Allow camera") }
