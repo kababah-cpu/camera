@@ -258,7 +258,10 @@ class CameraPreviewController(private val context: Context) : TextureView.Surfac
         } else {
             (sensorOrientation - displayDegrees + 360) % 360
         }
-        val swapsDimensions = rotation == 90 || rotation == 270
+        // Invert the sensor correction for this device's reported sensor
+        // orientation; the previous sign left the rear preview 90° counter-clockwise.
+        val previewRotation = (360 - rotation) % 360
+        val swapsDimensions = previewRotation == 90 || previewRotation == 270
         val bufferRect = if (swapsDimensions) {
             RectF(0f, 0f, previewSize.height.toFloat(), previewSize.width.toFloat())
         } else {
@@ -275,7 +278,7 @@ class CameraPreviewController(private val context: Context) : TextureView.Surfac
             width.toFloat() / bufferRect.width()
         )
         matrix.postScale(scale, scale, centerX, centerY)
-        matrix.postRotate(rotation.toFloat(), centerX, centerY)
+        matrix.postRotate(previewRotation.toFloat(), centerX, centerY)
 
         // Mirror the front-facing preview horizontally for a natural selfie
         // view. Captured JPEG orientation is handled separately.
