@@ -93,7 +93,7 @@ fun CameraScreen() {
         hasPermission = it
         if (it) textureView?.let { view -> preview.attach(view, false) }
     }
-    LaunchedEffect(hasPermission, textureView, frontCamera) {
+    LaunchedEffect(hasPermission, textureView) {
         if (hasPermission) textureView?.let { preview.attach(it, false) }
     }
 
